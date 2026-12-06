@@ -133,7 +133,7 @@ vscode ➜ /workspaces/lecture-ai-engineering-2026/simplechat/terraform (lec07) 
 - AI ツールを使った箇所と、自分で確かめた範囲： 
 　Terraform state の確認方法や記述を整理するためにAIを参考にした。実際のplan、apply、curl、Lambdaログ、公開範囲は自分のターミナルとAWSコンソールで確認した。
 　料金の調査とまとめについても、根拠のURLを確認しながら、AIの整理を参考にした。実際の料金はAWS料金ページで確認した。
-- 気づき・疑問：AWS料金体系は複雑で、無料枠があるものの、利用量が増えると料金が発生する。今回の試算では、Lambda、API Gateway、CloudFront、S3、CloudWatch Logsの各サービスで無料枠内に収まる想定で計算したが、実際の利用状況によっては料金が変動する可能性がある。特に、トークン数やリクエスト数が増えると、Amazon Bedrockの推論料金が大きくなることに注意が必要であると感じました。・
+- 気づき・疑問：AWS料金体系は複雑で、無料枠があるものの、利用量が増えると料金が発生する。今回の試算では、Lambda、API Gateway、CloudFront、S3、CloudWatch Logsの各サービスで無料枠内に収まる想定で計算したが、実際の利用状況によっては料金が変動する可能性がある。特に、トークン数やリクエスト数が増えると、Amazon Bedrockの推論料金が大きくなることに注意が必要であると感じた。
 
 ### 実装 の記録
 
@@ -148,11 +148,21 @@ vscode ➜ /workspaces/lecture-ai-engineering-2026/simplechat/terraform (lec07) 
 
 <!-- 発展1 に取り組んだ場合だけ書きます。API キーは書きません。 -->
 
-- 接続先と、使ったモデル：
-- API の仕様（認証・リクエストとレスポンスの形）：
-- API キーの渡し方：
-- 観測した失敗と、その原因・修正の根拠：
-- 動作の結果（Lambda のログなど）：
+- 接続先と、使ったモデル：LambdaからGemini APIの`generateContent`へHTTP POSTで接続した。モデルは`gemini-3.5-flash-lite`。
+- APIの仕様（認証・リクエストとレスポンスの形）：リクエストは`contents`に会話を入れ、各発言を`parts`の`text`で表す。画面との履歴では`assistant`を使い、Geminiへ送るときだけ`model`に変換した。生成設定は`generationConfig`の`maxOutputTokens: 512`、`temperature: 0.7`、`topP: 0.9`。回答は`candidates[0].content.parts`内のテキストを連結して取得する。トークン数は`usageMetadata`の`promptTokenCount`、`candidatesTokenCount`、`totalTokenCount`で確認した。Bedrockでは`messages`・`content`・`assistant`と`usage`を使い、GeminiとはJSONの構造・項目名が異なる。
+- APIキーの渡し方：APIキーはAWS Secrets Managerの`simplechat/gemini-api-key`に保存した。Terraformではキーの値でなくシークレットARNをLambda環境変数に渡し、Lambda実行ロールには対象のシークレットだけを読む`secretsmanager:GetSecretValue`権限を付けた。Lambdaは`boto3`でキーを取得し、`x-goog-api-key`ヘッダーに設定する。キーの値はコードやTerraform変数に書いていない。
+- 観測した失敗と、その原因・修正の根拠：最初の`curl`はコンテナで`GEMINI_API_KEY`が未設定だったためHTTP 403（`Permission denied on the service`）になった。未設定を確認してキーを設定すると、同じリクエストで回答が返った。Lambdaでは出力上限512トークンのとき、出力508トークンで`finishReason: MAX_TOKENS`となった。上限到達による回答途中終了と判断した。出力上限の引き上げは未実施。
+- 動作の結果（Lambdaのログなど）：Geminiへの切り替え時のTerraform planは1件追加・1件変更・削除なし。画面表記とLambdaログの更新時は、ハッシュ付きJavaScriptファイルの入れ替えを含め1件追加・2件変更・1件削除となり、Lambdaと`index.html`を更新した。画面からの質問に回答が返ることを確認した。ログの時刻はUTC。
+     - 2026-12-06 10:05:44：入力2、出力11、合計13トークン。`STOP`、Lambda実行時間3235.48 ms。
+     - 2026-12-06 10:06:18：入力34、出力69、合計103トークン。`STOP`、Lambda実行時間5943.61 ms。
+     - 2026-12-06 10:06:30：入力108、出力59、合計167トークン。`STOP`、Lambda実行時間860.01 ms。
+     - 2026-12-06 10:06:40：入力172、出力36、合計208トークン。`STOP`、Lambda実行時間879.47 ms。
+     - 2026-12-06 10:07:13：入力225、出力508、合計733トークン。`MAX_TOKENS`、Lambda実行時間2632.66 ms。
+- 作業中に理解のため確認したこと：
+     - Terraformの`resource`は管理対象を作成・変更し、`data`は情報を読み取り、`locals`は再利用する値を定義する。`depends_on`はTerraformがリソースを処理する順序を指定する。ARNは`:`で項目を区切り、Terraformの属性参照は`.`でたどる。
+     - Lambda実行ロールのIAM権限でAWS Secrets Managerを読み、取得したAPIキーでGoogle Gemini APIを認証する。AWSへの権限とGemini APIへの認証は別の仕組み。
+     - Python標準ライブラリの`urllib.request`でHTTPリクエストを組み立て、`urlopen`で送信する。`POST`は処理を依頼し、`PUT`・`PATCH`は既存データの置換・一部更新に使う。Bedrockの`invoke_model`はAWSのモデルAPIを呼び出す操作。
+     - Reactは画面を部品として作るライブラリ、JSXはJavaScript内に画面構造を書く構文（この画面では`.jsx`ファイルを使用）、Viteはソースをブラウザー用ファイルへビルドするツール。画面変更後は再ビルドし、Terraformで成果物を配信先へ反映する。
 
 ### 発展2 の記録
 
@@ -176,6 +186,6 @@ vscode ➜ /workspaces/lecture-ai-engineering-2026/simplechat/terraform (lec07) 
 <!-- 宿題まで書き終え、もう AWS を使わないと決めたときに片付けて、この欄を書いて push します。
      期限を過ぎても発展を続ける場合は「後で行う」を選んで予定の時期を書き、片付けたらこの欄を書き直して push します。 -->
 
-- 片付けの状況：済 / 後で行う（予定の時期：　　）
+- 片付けの状況：後で行う（予定の時期：2026/12/13　　）
 - `terraform destroy` の最後の行：
 - state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：
