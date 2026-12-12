@@ -75,11 +75,16 @@ data "archive_file" "chat_lambda" {
   type        = "zip"
   source_dir  = "${path.module}/../lambda"
   output_path = "${path.module}/.build/chat_lambda.zip"
-  excludes    = ["__pycache__"]
+  excludes = [
+    "__pycache__",
+    "index.py.backup",
+    "index.py.backup-20261206",
+  ]
 }
 
 resource "aws_lambda_function" "chat" {
   function_name = local.chat_function_name
+  publish       = true
   role          = aws_iam_role.chat_lambda.arn
 
   runtime     = "python3.14"

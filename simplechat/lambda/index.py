@@ -162,7 +162,8 @@ def lambda_handler(event, context):
         request_payload = {
             "contents": gemini_contents,
             "generationConfig": {
-                "maxOutputTokens": 512,
+                # Greenで長い回答が1回で完結するか確認するため、出力上限を上げる
+                "maxOutputTokens": 1024,
                 "temperature": 0.7,
                 "topP": 0.9
             },
